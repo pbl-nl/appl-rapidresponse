@@ -1,0 +1,15 @@
+name: appl-rapidresponse
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - pymupdf==2.1
+      - numpy
+      - paddlepaddle
+      - paddleocr
+      - openpyxl==3.1.5
+      - openai==3.48.0
+      - python-dotenv==1.2.4

@@ -3,7 +3,7 @@
 Every fact is checked. The evidence must be in the passage, and the number must be in
 the evidence and in the fact. Facts with a problem get one retry. Facts that still fail
 are kept but flagged. Pages with charts are listed in chart_review.md for a manual check.
-Results go to outputs/03_extraction/. OPENAI_API_KEY and LLM_MODEL come from .env.
+Results go to outputs/03_extraction/. Set the provider and LLM_MODEL in .env.
 
 Usage:
     python src/03_extraction.py --dry-run                      # no API calls, count passages and tokens
@@ -889,8 +889,6 @@ def main():
 
     if not config.LLM_MODEL:
         sys.exit("Set LLM_MODEL in .env first.")
-    if not os.getenv("OPENAI_API_KEY"):
-        sys.exit("Set OPENAI_API_KEY in .env first.")
 
     facts_file = args.output_dir / FACTS_FILE.name
     done_file = args.output_dir / DONE_FILE.name
@@ -902,8 +900,7 @@ def main():
         if answer.strip().lower() != "yes":
             return
 
-    from openai import OpenAI
-    client = OpenAI()  # reads OPENAI_API_KEY from the environment
+    client = config.make_openai_client()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     review_ids = done.union(p["passage_id"] for p in passages)

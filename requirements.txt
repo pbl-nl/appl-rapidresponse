@@ -1,6 +1,5 @@
-# Python packages for the BLO pipeline. Install with: pip install -r requirements.txt
-# OCR of scanned pages uses PaddleOCR (models are downloaded on first use)
 pymupdf==2.1
+numpy
 paddlepaddle
 paddleocr
 openpyxl==3.1.5

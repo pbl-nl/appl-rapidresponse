@@ -4,6 +4,7 @@ All paths are relative to the project folder. Local settings come from .env.
 """
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -40,7 +41,8 @@ PASSAGE_MIN_CHARS = 300   # a shorter passage at the end of a page is added to t
 OCR_MODEL = "PP-OCRv6_tiny"
 OCR_DPI = 200
 
-# Models
+# Azure uses deployment names in the same model fields.
+OPENAI_PROVIDER = os.getenv("OPENAI_PROVIDER", "openai").strip().lower()
 LLM_MODEL = os.getenv("LLM_MODEL")
 EMBEDDING_MODEL = os.getenv("OPENAI_EMBEDDINGS_MODEL")
 
@@ -55,3 +57,25 @@ EMBEDDING_BATCH = 100     # facts per API call
 # Retrieval and evaluation
 TOP_K_VALUES = [5, 10, 20, 50]
 EXTRACTION_CANDIDATES = 5
+
+
+def make_openai_client():
+    """Create a client only for steps that actually call the API."""
+    from openai import OpenAI
+
+    if OPENAI_PROVIDER == "openai":
+        if not os.getenv("OPENAI_API_KEY"):
+            raise SystemExit("Set OPENAI_API_KEY in .env first.")
+        return OpenAI()
+    if OPENAI_PROVIDER != "azure":
+        raise SystemExit("Set OPENAI_PROVIDER to openai or azure in .env.")
+
+    key = os.getenv("AZURE_OPENAI_API_KEY", "").strip()
+    if not key:
+        raise SystemExit("Set AZURE_OPENAI_API_KEY in .env first.")
+    endpoint = urlsplit(os.getenv("AZURE_OPENAI_ENDPOINT", "").strip())
+    if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None
+            or endpoint.path.rstrip("/") not in ("", "/openai/v1") or endpoint.query or endpoint.fragment):
+        raise SystemExit("Set AZURE_OPENAI_ENDPOINT to your HTTPS resource URL, "
+                         "such as https://my-resource.openai.azure.com/")
+    return OpenAI(api_key=key, base_url=f"https://{endpoint.netloc}/openai/v1/")

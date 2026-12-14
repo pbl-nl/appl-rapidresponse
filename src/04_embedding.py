@@ -2,7 +2,7 @@
 
 Only the fact text is embedded. The vectors go to vectors.npy and the metadata to
 facts_meta.jsonl, in the same order. Results go to outputs/04_embedding/.
-OPENAI_API_KEY and OPENAI_EMBEDDINGS_MODEL come from .env.
+Set the provider and OPENAI_EMBEDDINGS_MODEL in .env.
 
 Usage:
     python src/04_embedding.py --dry-run                 # no API calls, count facts and calls
@@ -13,7 +13,6 @@ Usage:
 """
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -65,10 +64,7 @@ def normalise_rows(vectors):
 def make_client():
     if not config.EMBEDDING_MODEL:
         sys.exit("Set OPENAI_EMBEDDINGS_MODEL in .env first.")
-    if not os.getenv("OPENAI_API_KEY"):
-        sys.exit("Set OPENAI_API_KEY in .env first.")
-    from openai import OpenAI
-    return OpenAI()  # reads OPENAI_API_KEY from the environment
+    return config.make_openai_client()
 
 
 def build(facts, yes, out_dir):
@@ -79,11 +75,11 @@ def build(facts, yes, out_dir):
         if answer.strip().lower() != "yes":
             return
 
-    client = make_client()
     vectors = []
-    for i, batch in enumerate(batches, start=1):
-        vectors += embed(client, [r["fact"] for r in batch])
-        print(f"[{i}/{len(batches)}] {len(vectors)} facts done")
+    with make_client() as client:
+        for i, batch in enumerate(batches, start=1):
+            vectors += embed(client, [r["fact"] for r in batch])
+            print(f"[{i}/{len(batches)}] {len(vectors)} facts done")
     vectors = normalise_rows(np.array(vectors, dtype=np.float32))
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -91,7 +87,8 @@ def build(facts, yes, out_dir):
     with open(out_dir / META_NAME, "w", encoding="utf-8") as f:
         for r in facts:
             f.write(json.dumps({k: r.get(k) for k in META_FIELDS}, ensure_ascii=False) + "\n")
-    info = {"model": config.EMBEDDING_MODEL, "facts": len(facts), "dimensions": int(vectors.shape[1]),
+    info = {"provider": config.OPENAI_PROVIDER, "model": config.EMBEDDING_MODEL,
+            "facts": len(facts), "dimensions": int(vectors.shape[1]),
             "facts_file": str(FACTS_FILE.relative_to(config.PROJECT_DIR))}
     (out_dir / INFO_NAME).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
@@ -107,6 +104,8 @@ def load_store(store_dir):
     info = json.loads((store_dir / INFO_NAME).read_text(encoding="utf-8"))
     if len(meta) != len(vectors):
         sys.exit("vectors.npy and facts_meta.jsonl do not match. Run step 4 again.")
+    if info.get("provider", "openai") != config.OPENAI_PROVIDER:
+        sys.exit("The embedding provider changed. Run step 4 again before searching.")
     if info["model"] != config.EMBEDDING_MODEL:
         sys.exit(f"The vectors were made with {info['model']}, but .env says {config.EMBEDDING_MODEL}. "
                  f"Run step 4 again.")
@@ -116,7 +115,8 @@ def load_store(store_dir):
 def search(query, top, store_dir):
     """Print the facts closest in meaning to a query."""
     vectors, meta = load_store(store_dir)
-    query_vector = normalise_rows(np.array(embed(make_client(), [query]), dtype=np.float32))[0]
+    with make_client() as client:
+        query_vector = normalise_rows(np.array(embed(client, [query]), dtype=np.float32))[0]
     scores = vectors @ query_vector
     for i in np.argsort(-scores)[:top]:
         r = meta[i]
